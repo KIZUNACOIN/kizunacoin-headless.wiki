@@ -1,0 +1,134 @@
+If you run an exchange, you will likely want to interact with your Kizunacoin node via RPC interface.  By default, RPC service is not enabled for security reasons.  To enable it, you should start your headless node differently: instead of `node start.js`, cd to `play` folder and start RPC-enabled node by running [rpc_service.js](../blob/master/play/rpc_service.js):
+```
+cd play
+node rpc_service.js
+```
+The node works as usual, plus it listens on port 6332 of loopback interface (configured in [conf.js](../blob/master/conf.js) or conf.json) for JSON-RPC commands.  The commands are `getnewaddress`, `getbalance`, `listtransactions`, `sendtoaddress`.
+
+### **Note!** All the amount should be µKIZ.
+Example usage for amount : To send 0.01 KIZ, the field amount should be 0.01 * 10^6 = 10000 .
+
+# getinfo
+
+The command returns information about the current state of the DAG.
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"getinfo", "params":{} }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":{"last_mci":82212,"last_stable_mci":82193,"count_unhandled":0},"id":1}
+```
+The command has no parameters and returns and object with 3 keys:
+* `last_mci`: the highest known main chain index (MCI)
+* `last_stable_mci`: last stable MCI
+* `count_unhandled`: number of unhandled units in the queue.  Large number indicates that sync is still in progress, 0 or small number means that the node is synced (it can occasionally go above 0 when new units are received out of order).
+
+# getnewaddress
+
+This command generates a new Kizunacoin address in your wallet.  You will likely want to use it to create a new deposit address and bind it to a user account.
+
+Example usage:
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"getnewaddress", "params":{} }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":"IXEPTEIJAHOTTCX5SIZGIUMPHF7GBV3M","id":1}
+```
+The command has no parameters and the response is a newly generated Kizunacoin address (32-character string).
+
+# validateaddress
+
+This command validates a Kizunacoin address and returns `true` or `false`.
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"validateaddress", "params":["IXEPTEIJAHOTTCX5SIZGIUMPHF7GBV3M"] }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":true,"id":1}
+```
+You will likely want to use it before saving a withdrawal address for a customer.
+
+# getbalance
+
+Returns the balance of the specified address or the entire wallet.
+
+Example usage for querying wallet balance:
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"getbalance", "params":{} }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":{"base":{"stable":8000,"pending":0}},"id":1}
+```
+Querying balance of an individual address:
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"getbalance", "params":["IXEPTEIJAHOTTCX5SIZGIUMPHF7GBV3M"] }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":{"base":{"stable":5000,"pending":0}},"id":1}
+```
+To query the balance of the entire wallet, parameters must be empty.  To query the balance of an individual address, pass it as the only element of the params array.
+
+The response is an object, keyed by asset ID ("base" for µKIZ : 1KIZ = 10^6 * µKIZ). There is a nested object with keys `stable` and `pending` for stable and pending balance respectively.  Balances are in the smallest units (µKIZ for the native currency), they are always integers.
+
+If the queried address is invalid, you receive error "invalid address".  If the address does not belong to your wallet, you receive error "address not found".
+
+# listtransactions
+
+Use it to get the list of transactions on the wallet or on a specific address.
+
+Example request for transactions on the entire wallet (all addresses):
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"listtransactions", "params":{"since_mci": 1234} }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":[
+  {"action":"received","amount":3000,"my_address":"IXEPTEIJAHOTTCX5SIZGIUMPHF7GBV3M","arrPayerAddresses":["CZRY4KXZOHMTMK6W64SWOXBCDYY2RIP3"],"confirmations":0,"unit":"sALugOU8fjVyUvtfKPP0pxlE74GlPqOJxMbwxA1B+eE=","fee":588,"time":"1537297142","level":82117},
+  {"action":"received","amount":5000,"my_address":"CZRY4KXZOHMTMK6W64SWOXBCDYY2RIP3","arrPayerAddresses":["IXEPTEIJAHOTTCX5SIZGIUMPHF7GBV3M"],"confirmations":1,"unit":"+YvdX5iE4HbNQwzyi6iJxq8pAvSK8wxsfUP7M8M5wjU=","fee":541,"time":"1537297230","level":82121}
+],"id":1}
+```
+On individual address:
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"listtransactions", "params":["CZRY4KXZOHMTMK6W64SWOXBCDYY2RIP3"] }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":[
+  {"action":"received","amount":5000,"my_address":"CZRY4KXZOHMTMK6W64SWOXBCDYY2RIP3","arrPayerAddresses":["UOOHQW4ZKPTII4ZEE4ENAM5PC6LWAQHQ"],"confirmations":0,"unit":"+YvdX5iE4HbNQwzyi6iJxq8pAvSK8wxsfUP7M8M5wjU=","fee":541,"time":"1490452322","level":82121}
+],"id":1}
+```
+To query the transactions on an individual address, pass it as the only element of the `params` *array*.  In this case, only transactions in *µKIZs* are returned.  If the passed address is invalid, you receive error "invalid address".
+
+In all other cases, `params` is an *object*.
+
+To query the list of transactions since a particular main chain index (MCI), specify `since_mci` property in the `params` object, e.g. `"params": {"since_mci":80000}` .  The full list of matching transactions will be returned, however large it is.
+
+To query an individual transaction, specify its unit in the `params` object: `"params": {"unit":"+YvdX5iE4HbNQwzyi6iJxq8pAvSK8wxsfUP7M8M5wjU="}`.
+
+The response is an array of transactions in reverse chronological order.
+
+Each transaction is described by an object with the following fields:
+* `action`: string, one of `invalid`, `received`, `sent`, `moved`.
+* `amount`: integer, amount of the transaction in the smallest units. It is calculated as µKIZ . Please Note about this.
+* `my_address`: string, the address that belongs to your wallet and received funds (for `received` and `moved` only)
+* `arrPayerAddresses`: array of payer addresses (for `received` only)
+* `confirmations`: integer 0 (pending) or 1 (final), shows confirmation status of the transaction
+* `unit`: string, unit of the transaction (also known as transaction id)
+* `fee`: integer, fee in µKIZ
+* `time`: integer, seconds since the Epoch
+* `level`: integer, level of the unit in the DAG
+* `mci`: integer, MCI of the unit.  It can change while the unit is still pending and becomes immutable after the unit gets final
+
+## Waiting for deposits
+
+To operate an exchange, you'll want to wait for new deposits using the following scenario: 
+* call `getinfo` and remember `last_stable_mci`, you'll use it in the following (not this one) iteration;
+* call `listtransactions` with `since_mci` set to `last_stable_mci` remembered from the previous (not this one!) iteration;
+* look for transactions with `action`s : `received` and `moved` (you need `moved` in case one user withdraws to a deposit address of another user) and identify the user by `my_address`;
+* wait;
+* repeat the cycle.
+
+In each cycle, save `last_stable_mci` in persistent storage and start from it after the wallet is restarted.
+
+# sendtoaddress
+
+Use this command to withdraw KIZs.  Example usage:
+```
+$ curl --data '{"jsonrpc":"2.0", "id":1, "method":"sendtoaddress", "params":["CZRY4KXZOHMTMK6W64SWOXBCDYY2RIP3", 1000] }' http://127.0.0.1:6332
+{"jsonrpc":"2.0","result":"AMjl3hRu3Gt8OA25XedIKbZNrKlAe88X9aiySxG7kCs==","id":1}
+```
+There are 3 parameters to this command: 
+* destination address (32-character string);
+* amount in µKIZs (integer);
+
+On success, the response is the unit of the spending transaction (string).  If the command failed, an error message is returned.  It is possible that the command returns error due to lack of confirmed funds, in this case you should retry the command in a few minutes.  If the request timed out without returning an error, do not retry automatically, the funds might be already sent!
+
+If the destination address is invalid, the command returns error "invalid address".  To avoid this, it is recommended to validate user-entered withdrawal address using `validateaddress` above or [core](../../core) library:
+```
+var validationUtils = require("core/validation_utils.js");
+if (!validationUtils.isValidAddress(address)){
+  // notify user that the entered Kizunacoin address is invalid
+}
+```
